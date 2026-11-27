@@ -402,7 +402,7 @@ T.test("tmux: enabled instance registers its server on the pane and a global syn
   local glob = find(function(c) return c[2] == "set-option" and c[3] == "-g" and c[4] == "@seaglass_sync" end)
   T.ok(glob, "global sync command registered")
   T.ok(glob[5]:find("list-panes", 1, true) and glob[5]:find("@seaglass", 1, true), "iterates panes with @seaglass")
-  T.ok(glob[5]:find(vim.v.progpath, 1, true) and glob[5]:find("sync()", 1, true), "calls this nvim's sync")
+  T.ok(glob[5]:find(tmux.nvim_path(), 1, true) and glob[5]:find("sync()", 1, true), "calls this nvim's sync")
   T.ok(not glob[5]:find(T.root, 1, true), "no package path baked in")
   f.calls = {}
   sg.disable()
@@ -477,6 +477,70 @@ T.test("seaglass: nvim older than 0.12 gets one hint and nothing else", function
   T.eq(sg.is_enabled(), false)
   T.eq(#notes, 1, "hinted once")
   T.ok(notes[1]:find("0.12", 1, true))
+end)
+
+T.test("seaglass: automatic enable is silent for environment failures, still warns for config ones", function()
+  local path, term, prog = vim.env.PATH, vim.env.TERM, vim.env.TERM_PROGRAM
+  local cases = {
+    { "SSH", function() vim.env.SSH_TTY = "/dev/pts/1" end, 0 },
+    { "terminal", function()
+      vim.env.KITTY_WINDOW_ID, vim.env.GHOSTTY_RESOURCES_DIR = nil, nil
+      vim.env.TERM, vim.env.TERM_PROGRAM = "xterm-256color", "Apple_Terminal"
+    end, 0 },
+    { "allow-passthrough", function() fake_tmux({ pass = "off" }) end, 1 },
+    { "magick", function() vim.env.PATH = tmp .. "/nowhere" end, 1 },
+    { "image", function() sg.setup({ image = tmp .. "/missing.png", enabled = false }) end, 1 },
+  }
+  for _, c in ipairs(cases) do
+    fake_env()
+    vim.env.PATH, vim.env.TERM, vim.env.TERM_PROGRAM = path, term, prog
+    sg.setup({ image = src, enabled = false })
+    c[2]()
+    reset()
+    sg.enable(true)
+    T.eq(#notes, c[3], c[1] .. ": automatic notify count")
+    T.eq(sg.is_enabled(), false)
+    leave_tmux()
+  end
+  vim.env.PATH, vim.env.TERM, vim.env.TERM_PROGRAM = path, term, prog
+end)
+
+T.test("seaglass: explicit enable warns for environment failures too", function()
+  fake_env()
+  vim.env.SSH_TTY = "/dev/pts/1"
+  sg.setup({ image = src, enabled = false })
+  reset()
+  sg.enable()
+  T.eq(#notes, 1, "API enable warns")
+  T.ok(notes[1]:find("SSH", 1, true))
+  sg.setup({ image = src, enabled = false })
+  reset()
+  vim.cmd("Seaglass enable")
+  T.eq(#notes, 1, "command enable warns")
+  vim.env.SSH_TTY = nil
+end)
+
+T.test("tmux: sync command uses exepath nvim, falls back to progpath", function()
+  fake_env()
+  local f = fake_tmux()
+  local real_exepath = vim.fn.exepath
+  local function sync_cmd()
+    for _, c in ipairs(f.calls) do
+      if c[2] == "set-option" and c[3] == "-g" and c[4] == "@seaglass_sync" then return c[5] end
+    end
+  end
+  rawset(vim.fn, "exepath", function(name) if name == "nvim" then return "/fake/bin/nvim" end return real_exepath(name) end)
+  sg.setup({ image = src, enabled = false })
+  sg.enable()
+  T.ok(sync_cmd():find("/fake/bin/nvim", 1, true), "exepath used")
+  sg.disable()
+  rawset(vim.fn, "exepath", function() return "" end)
+  f.calls = {}
+  sg.enable()
+  T.ok(sync_cmd():find(vim.v.progpath, 1, true), "progpath fallback")
+  sg.disable()
+  rawset(vim.fn, "exepath", real_exepath)
+  leave_tmux()
 end)
 
 vim.fn.delete(tmp, "rf")

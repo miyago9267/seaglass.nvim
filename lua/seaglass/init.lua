@@ -95,14 +95,18 @@ M.checks = {
   end },
 }
 
+-- 回傳原因與檢查名稱；可用時什麼都不回傳
 function M.check(env)
   for _, c in ipairs(M.checks) do
     local msg = c[2](env or vim.env)
     if msg then
-      return msg
+      return msg, c[1]
     end
   end
 end
+
+-- 環境類失敗在自動啟用時靜默，設定類失敗照舊提示
+local environment_checks = { ssh = true, terminal = true }
 
 local function render()
   local cfg = state.cfg
@@ -220,12 +224,16 @@ local function detach()
   end
 end
 
-function M.enable()
+-- auto 為 true 表示 setup 自動啟用，此時環境類失敗不提示
+function M.enable(auto)
   if state.enabled or not supported() then
     return
   end
-  local problem = M.check()
+  local problem, name = M.check()
   if problem then
+    if auto and environment_checks[name] then
+      return
+    end
     return warn(problem)
   end
   state.enabled = true
@@ -321,7 +329,7 @@ end
 local subcommands = {
   opacity = number_command("opacity"),
   blur = number_command("blur"),
-  enable = M.enable,
+  enable = function() M.enable() end,
   disable = M.disable,
   toggle = M.toggle,
   image = function(arg)
@@ -366,9 +374,9 @@ function M.setup(opts)
   vim.api.nvim_create_user_command("Seaglass", command, { nargs = "+", complete = complete })
   if state.cfg.enabled then
     if vim.v.vim_did_enter == 1 then
-      M.enable()
+      M.enable(true)
     else
-      vim.api.nvim_create_autocmd("UIEnter", { once = true, callback = function() M.enable() end })
+      vim.api.nvim_create_autocmd("UIEnter", { once = true, callback = function() M.enable(true) end })
     end
   end
 end

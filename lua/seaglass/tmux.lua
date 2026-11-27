@@ -45,6 +45,12 @@ function M.info()
   }
 end
 
+-- 優先用 PATH 上的 nvim（brew upgrade 後路徑仍有效），拿不到才用 progpath
+function M.nvim_path()
+  local p = vim.fn.exepath("nvim")
+  return p ~= "" and p or vim.v.progpath
+end
+
 -- 把這個 nvim 的 server 記在所屬 pane 的 @seaglass，並在 tmux 全域登記同步指令 @seaglass_sync。
 -- 指令只用 nvim 的絕對路徑與模組名，不含套件路徑；tmux.conf 的 hook 展開這個 option 即可
 function M.register()
@@ -53,7 +59,7 @@ function M.register()
   end
   local sync = [=[tmux list-panes -a -F '#{@seaglass}' | while read -r s; do [ -n "$s" ] && %s --server "$s" --remote-expr 'luaeval("require([[seaglass]]).sync()")' >/dev/null 2>&1 & done]=]
   M.run({ "tmux", "set-option", "-p", "-t", vim.env.TMUX_PANE, "@seaglass", vim.v.servername })
-  M.run({ "tmux", "set-option", "-g", "@seaglass_sync", sync:format(vim.fn.shellescape(vim.v.progpath)) })
+  M.run({ "tmux", "set-option", "-g", "@seaglass_sync", sync:format(vim.fn.shellescape(M.nvim_path())) })
 end
 
 function M.unregister()
