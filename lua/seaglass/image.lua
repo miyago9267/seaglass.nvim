@@ -31,11 +31,15 @@ function M.grid_px()
   return cols * 10, rows * 20, "fallback"
 end
 
--- t = { src, w, h, opacity, blur, fit, bg }
+-- t = { src, w, h, opacity, blur, fit, bg, dim }；dim 為 0 或 nil 時 key 與舊版相同
 function M.cache_key(t)
   local st = vim.uv.fs_stat(t.src)
   local mtime = st and (st.mtime.sec .. "." .. st.mtime.nsec) or "0"
-  local raw = table.concat({ t.src, mtime, t.w, t.h, t.opacity, t.blur, t.fit, t.bg }, "|")
+  local parts = { t.src, mtime, t.w, t.h, t.opacity, t.blur, t.fit, t.bg }
+  if (t.dim or 0) > 0 then
+    parts[#parts + 1] = "dim" .. t.dim
+  end
+  local raw = table.concat(parts, "|")
   return vim.fn.sha256(raw):sub(1, 24)
 end
 
@@ -43,7 +47,7 @@ function M.cache_path(t)
   return M.cache_dir() .. "/" .. M.cache_key(t) .. ".png"
 end
 
--- 縮放置中到 w x h，模糊，再以 opacity 合成到 bg 上，輸出不透明 PNG；大模糊先縮小算再放大回原尺寸
+-- 縮放置中到 w x h，模糊，dim 先把 RGB 乘上 (1 - dim) 壓暗，再以 opacity 合成到 bg 上，輸出不透明 PNG；大模糊先縮小算再放大回原尺寸
 function M.magick_args(t, out)
   local f = math.max(1, t.blur / 4)
   local size = t.w .. "x" .. t.h
@@ -55,6 +59,9 @@ function M.magick_args(t, out)
     if f > 1 then
       vim.list_extend(args, { "-resize", size .. "!" })
     end
+  end
+  if (t.dim or 0) > 0 then
+    vim.list_extend(args, { "-channel", "RGB", "-evaluate", "multiply", tostring(1 - t.dim), "+channel" })
   end
   vim.list_extend(args, { "-alpha", "set", "-channel", "A", "-evaluate", "multiply", tostring(t.opacity), "+channel" })
   vim.list_extend(args, { "-background", t.bg, "-flatten", "-alpha", "off", "PNG24:" .. out })

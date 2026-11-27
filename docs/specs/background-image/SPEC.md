@@ -45,6 +45,7 @@ VSCode 的 background 擴充可以在設定裡指定背景圖、透明度和模�
 - **R9**：If 終端不支援 kitty graphics、tmux 沒開 `allow-passthrough`、找不到 `magick`、圖檔不存在，或在 SSH 連線裡，then the plugin shall 只提示一次並維持主題原樣，不報錯。`:checkhealth seaglass` 列出各項檢查結果。
 - **R10**：The plugin shall 提供 `:Seaglass enable|disable|toggle`、`:Seaglass image <path>`（路徑補全，執行時換圖），以及對應的 Lua API。
 - **R12**：When 使用者執行 `:Seaglass opacity <0~1>` 或 `:Seaglass blur <sigma>`，the plugin shall 在執行中調整濃度或模糊、重新合成並重送；不帶數值時顯示目前的值。設定值超出範圍時提示並忽略。（2026-11-27 Miyago 追加，排在 Phase 3）
+- **R13**：Where 設定 `dim`（0 到 1，預設 0），the plugin shall 在合成前先把圖的 RGB 乘上 `(1 - dim)`，再以 `opacity` 疊到主題底色上；`dim` 為 0 時輸出與快取完全不變，`setup` 把值夾在 0 到 1，`:Seaglass dim [0-1]` 與 `dim()` 可在執行中調整或讀取。（2026-11-27 Miyago 追加：圖太亮時壓暗圖，不用降 opacity）
 - **R11**：When 產生背景圖，the plugin shall 非同步執行 `magick`，不阻塞 nvim 啟動與輸入。
 
 ## Non-goals
@@ -106,6 +107,7 @@ require("seaglass").setup({
   image = "~/Pictures/bg.png", -- 必填
   opacity = 0.2,               -- 圖的濃度，0 到 1
   blur = 0,                    -- 高斯模糊 sigma（px）
+  dim = 0,                     -- 合成前先壓暗圖，0 到 1，0 為不壓暗
   fit = "cover",               -- "cover" | "contain"
   enabled = true,              -- setup 後自動啟用
   clear_groups = { "Normal", "NormalNC", "SignColumn", "EndOfBuffer", "FoldColumn" },

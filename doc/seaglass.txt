@@ -31,11 +31,16 @@ Run `:checkhealth seaglass` to see which requirement is missing.
     image = "~/Pictures/bg.png", -- required
     opacity = 0.2,               -- 0 to 1
     blur = 0,                    -- gaussian sigma in px, 0 to 100
+    dim = 0,                     -- darken the image before blending, 0 to 1
     fit = "cover",               -- "cover" | "contain"
     enabled = true,
     clear_groups = { "Normal", "NormalNC", "SignColumn", "EndOfBuffer", "FoldColumn" },
   })
 <
+
+`dim` multiplies the image RGB by (1 - dim) before it is blended at `opacity`,
+so a higher opacity keeps the picture readable without brightening the whole
+background. 0 leaves the output unchanged.
 
 The groups in `clear_groups` lose their background while seaglass is enabled;
 disabling reapplies the current colorscheme.
@@ -49,6 +54,7 @@ disabling reapplies the current colorscheme.
 :Seaglass image {path}          Use another image.
 :Seaglass opacity [{0-1}]       Set opacity; without a value show the current one.
 :Seaglass blur [{sigma}]        Set blur; without a value show the current one.
+:Seaglass dim [{0-1}]            Set dim; without a value show the current one.
 
 Out-of-range values print a warning and are ignored.
 
@@ -59,6 +65,7 @@ require("seaglass").enable() / disable() / toggle()
 require("seaglass").set_image({path})
 require("seaglass").opacity([{v}])    Returns the value when {v} is omitted.
 require("seaglass").blur([{v}])       Same.
+require("seaglass").dim([{v}])        Same.
 require("seaglass").is_enabled()
 require("seaglass").sync()            tmux only: hide, resend or move the image
                                       depending on whether the pane is visible.

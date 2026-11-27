@@ -10,6 +10,7 @@ local defaults = {
   image = nil,
   opacity = 0.2,
   blur = 0,
+  dim = 0,
   fit = "cover",
   enabled = true,
   clear_groups = { "Normal", "NormalNC", "SignColumn", "EndOfBuffer", "FoldColumn" },
@@ -115,7 +116,7 @@ local function render()
   state.gen = state.gen + 1
   local gen = state.gen
   image.generate({
-    src = image_path(), w = w, h = h, opacity = cfg.opacity, blur = cfg.blur, fit = cfg.fit, bg = state.bg,
+    src = image_path(), w = w, h = h, opacity = cfg.opacity, blur = cfg.blur, dim = cfg.dim, fit = cfg.fit, bg = state.bg,
   }, function(path, err)
     if gen ~= state.gen or not state.enabled then
       return
@@ -316,6 +317,14 @@ function M.blur(v)
   set_number("blur", v, 100)
 end
 
+-- 不帶參數回傳目前的壓暗程度；帶參數（0 到 1）就調整並重新合成
+function M.dim(v)
+  if v == nil then
+    return state.cfg.dim
+  end
+  set_number("dim", v, 1)
+end
+
 local function number_command(name)
   return function(arg)
     if arg == "" then
@@ -329,6 +338,7 @@ end
 local subcommands = {
   opacity = number_command("opacity"),
   blur = number_command("blur"),
+  dim = number_command("dim"),
   enable = function() M.enable() end,
   disable = M.disable,
   toggle = M.toggle,
@@ -344,7 +354,7 @@ local function command(opts)
   local name, arg = opts.args:match("^(%S+)%s*(.-)%s*$")
   local fn = name and subcommands[name]
   if not fn then
-    return warn("usage: :Seaglass enable|disable|toggle|image <path>|opacity [0-1]|blur [sigma]")
+    return warn("usage: :Seaglass enable|disable|toggle|image <path>|opacity [0-1]|blur [sigma]|dim [0-1]")
   end
   fn(arg)
 end
@@ -367,6 +377,7 @@ function M.setup(opts)
   state.cfg = vim.tbl_deep_extend("force", defaults, opts or {})
   state.cfg.opacity = math.min(1, math.max(0, state.cfg.opacity))
   state.cfg.blur = math.max(0, state.cfg.blur)
+  state.cfg.dim = math.min(1, math.max(0, state.cfg.dim))
   if state.cfg.fit ~= "cover" and state.cfg.fit ~= "contain" then
     state.cfg.fit = "cover"
   end

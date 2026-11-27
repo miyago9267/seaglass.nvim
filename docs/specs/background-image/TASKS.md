@@ -39,3 +39,9 @@ created: 2026-11-27
 - [x] README、`doc/seaglass.txt`、LICENSE
 - [x] dotfile：plugins.lua、keymaps.lua、tmux hook
 - [x] 驗收與本機提交（未推送）
+
+## Phase 4
+
+- [x] R13：`dim` 設定、`magick_args`、快取 key、`:Seaglass dim`、`dim()`
+- [x] README、`doc/seaglass.txt`
+- [x] dotfile：plugins.lua 改 opacity 0.25、dim 0.6

@@ -5,7 +5,7 @@ VSCode-style background image for Neovim, drawn with the kitty graphics protocol
 Status: early. Tested in Ghostty 1.4, directly and inside tmux 3.7.
 
 - The image is placed under the cell backgrounds, so CursorLine, Visual, floats and the statusline stay on top of it.
-- The image is composed by `magick` (scale, blur, blend onto the theme's `Normal` background) into one opaque PNG, cached under `stdpath("cache")/seaglass/`. Composing runs asynchronously.
+- The image is composed by `magick` (scale, blur, optional dim, blend onto the theme's `Normal` background) into one opaque PNG, cached under `stdpath("cache")/seaglass/`. Composing runs asynchronously.
 - `Normal`, `NormalNC`, `SignColumn`, `EndOfBuffer` and `FoldColumn` get their background cleared so the image shows through. Disabling restores the colorscheme.
 - Resends after `VimResized`, `VimResume`, `:mode`, `:redraw!`, `<C-l>` and `ColorScheme`. Scrolling and splits need nothing.
 
@@ -33,6 +33,7 @@ require("seaglass").setup({
   image = "~/Pictures/bg.png", -- required
   opacity = 0.2,               -- image strength, 0 to 1
   blur = 0,                    -- gaussian blur sigma (px), 0 to 100
+  dim = 0,                     -- darken the image before blending, 0 to 1 (0 = off)
   fit = "cover",               -- "cover" | "contain"
   enabled = true,              -- enable right after setup
   clear_groups = { "Normal", "NormalNC", "SignColumn", "EndOfBuffer", "FoldColumn" },
@@ -47,8 +48,9 @@ require("seaglass").setup({
 | `:Seaglass image <path>` | switch image at runtime |
 | `:Seaglass opacity [0-1]` | set opacity; without a value, show the current one |
 | `:Seaglass blur [sigma]` | set blur; without a value, show the current one |
+| `:Seaglass dim [0-1]` | set dim; without a value, show the current one |
 
-Lua: `require("seaglass").enable() / disable() / toggle() / set_image(path) / opacity([v]) / blur([v]) / is_enabled()`.
+Lua: `require("seaglass").enable() / disable() / toggle() / set_image(path) / opacity([v]) / blur([v]) / dim([v]) / is_enabled()`.
 
 `:checkhealth seaglass` lists every requirement.
 

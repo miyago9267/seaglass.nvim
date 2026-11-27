@@ -43,6 +43,13 @@ created: 2026-11-27
   - blur 上限 100，opacity 0 到 1。
 - 已知限制：每次事件對每個 seaglass pane 啟動一個 `nvim --server` client；同步指令含 nvim 絕對路徑，升級 nvim 後要重開；dotfile 的 tmux 設定要自己 reload。
 
+## Phase 4: dim
+
+> Status: completed（2026-11-27）
+
+- 目標：R13。Monika 圖平均亮度約 0.44、主題底色約 0.12，只調 opacity 會整片變亮，改成先壓暗圖再疊。
+- 決策：`dim` 為 0 時不加任何 magick 參數、快取 key 不變，既有快取不失效；`dim` 大於 0 才把 `dim<值>` 接進 key。
+
 ---
 
 ## Completed Phases
