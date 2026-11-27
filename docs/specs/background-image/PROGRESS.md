@@ -55,3 +55,13 @@ created: 2026-11-27
 ## Completed Phases
 
 <!-- Phase 完成後用 spec-archive.sh phase <slug> 將 phase block 搬到 archive/ -->
+
+## Phase 5: performance and cache pruning
+
+> Status: completed（2026-11-27）
+
+- 量測（3179x1856，原圖 1280x720）：舊流程 blur 2 共 1.68 秒（resize/extent 0.48、blur 1.14、dim/alpha/flatten 0.34，其餘為 PNG 編碼），blur 40 共 0.74 秒。
+- 新流程 blur 2 為 0.41 秒、blur 40 為 0.46 秒；正規化 RMSE 0.0007 與 0.00014；檔案 603KB 變 956KB、248KB 變 470KB。
+- 決策：放大改用 triangle（比 Mitchell 快約 0.05 秒，模糊後看不出差別）；壓縮等級 1 比 3 快約 0.04 秒；raw 格式不採用（17.7MB，沒比較快）。原圖大小用 `magick identify` 取一次並依 mtime 記住，只在快取沒命中時跑。
+- 快取清理：成功回呼之後才 `vim.schedule(prune)`，命中時 `fs_utime` 更新 mtime，保留 8 張為常數。
+- 快取命中：同尺寸同設定的 key 與 Miyago 現有快取檔一致，只做 `fs_stat`，不跑 magick。

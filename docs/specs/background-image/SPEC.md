@@ -46,6 +46,8 @@ VSCode 的 background 擴充可以在設定裡指定背景圖、透明度和模�
 - **R10**：The plugin shall 提供 `:Seaglass enable|disable|toggle`、`:Seaglass image <path>`（路徑補全，執行時換圖），以及對應的 Lua API。
 - **R12**：When 使用者執行 `:Seaglass opacity <0~1>` 或 `:Seaglass blur <sigma>`，the plugin shall 在執行中調整濃度或模糊、重新合成並重送；不帶數值時顯示目前的值。設定值超出範圍時提示並忽略。（2026-11-27 Miyago 追加，排在 Phase 3）
 - **R13**：Where 設定 `dim`（0 到 1，預設 0），the plugin shall 在合成前先把圖的 RGB 乘上 `(1 - dim)`，再以 `opacity` 疊到主題底色上；`dim` 為 0 時輸出與快取完全不變，`setup` 把值夾在 0 到 1，`:Seaglass dim [0-1]` 與 `dim()` 可在執行中調整或讀取。（2026-11-27 Miyago 追加：圖太亮時壓暗圖，不用降 opacity）
+- **R14**：When 快取沒命中而產生背景圖，the plugin shall 在 3179x1856、blur 2 或 40 下於 0.5 秒內完成 `magick`，輸出與舊流程的正規化 RMSE 小於 0.005。做法：所有處理在 `1/f` 尺寸完成，`f = max(blur/4, 原圖放大倍率)`、sigma 同步除以 `f`，最後以 triangle 放大一次；PNG 壓縮等級 1。（2026-11-27，實測 blur 2 由 1.68 秒降到 0.41 秒）
+- **R15**：When 產生新圖成功，the plugin shall 在傳圖給終端之後只保留 mtime 最新的 8 張 `*.png`，刪除其餘（`.tmp` 不碰、刪失敗略過）；快取命中時 shall 更新該檔 mtime。（2026-11-27 Miyago 同意追加）
 - **R11**：When 產生背景圖，the plugin shall 非同步執行 `magick`，不阻塞 nvim 啟動與輸入。
 
 ## Non-goals

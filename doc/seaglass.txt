@@ -15,7 +15,7 @@ CONTENTS                                                    *seaglass*
 
 seaglass draws one image under the whole editor with the kitty graphics
 protocol. The image is composed by `magick` (scale, blur, blend onto the
-`Normal` background) into an opaque PNG and cached in stdpath("cache")/seaglass.
+`Normal` background) into an opaque PNG and cached in stdpath("cache")/seaglass (the 8 most recently used images are kept).
 Cell backgrounds, CursorLine, Visual, floats and the statusline are drawn on
 top of it.
 

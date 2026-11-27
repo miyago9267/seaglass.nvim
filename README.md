@@ -5,7 +5,7 @@ VSCode-style background image for Neovim, drawn with the kitty graphics protocol
 Status: early. Tested in Ghostty 1.4, directly and inside tmux 3.7.
 
 - The image is placed under the cell backgrounds, so CursorLine, Visual, floats and the statusline stay on top of it.
-- The image is composed by `magick` (scale, blur, optional dim, blend onto the theme's `Normal` background) into one opaque PNG, cached under `stdpath("cache")/seaglass/`. Composing runs asynchronously.
+- The image is composed by `magick` (scale, blur, optional dim, blend onto the theme's `Normal` background) into one opaque PNG, cached under `stdpath("cache")/seaglass/`. Composing runs asynchronously and takes about 0.4 s for a 3179x1856 grid from a 1280x720 source (blur 2). Only the 8 most recently used images are kept in the cache.
 - `Normal`, `NormalNC`, `SignColumn`, `EndOfBuffer` and `FoldColumn` get their background cleared so the image shows through. Disabling restores the colorscheme.
 - Resends after `VimResized`, `VimResume`, `:mode`, `:redraw!`, `<C-l>` and `ColorScheme`. Scrolling and splits need nothing.
 

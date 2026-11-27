@@ -45,3 +45,9 @@ created: 2026-11-27
 - [x] R13：`dim` 設定、`magick_args`、快取 key、`:Seaglass dim`、`dim()`
 - [x] README、`doc/seaglass.txt`
 - [x] dotfile：plugins.lua 改 opacity 0.25、dim 0.6
+
+## Phase 5
+
+- [x] R14：量基準、`magick_args` 縮放倍率納入原圖放大倍率、最後才放大、PNG 壓縮等級 1
+- [x] R15：`image.prune()`（保留最近 8 張）、命中更新 mtime、測試
+- [x] README、`doc/seaglass.txt`
