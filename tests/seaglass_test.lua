@@ -1,0 +1,245 @@
+local T = dofile("tests/helper.lua")
+local kitty = require("seaglass.kitty")
+local image = require("seaglass.image")
+local highlight = require("seaglass.highlight")
+local sg = require("seaglass")
+
+local tmp = vim.fn.tempname()
+vim.fn.mkdir(tmp, "p")
+local src = tmp .. "/src.png"
+vim.system({ "magick", "-size", "80x40", "gradient:red-blue", src }):wait()
+vim.fn.setenv("XDG_CACHE_HOME", tmp .. "/cache")
+
+local base = { src = src, w = 100, h = 60, opacity = 0.3, blur = 0, fit = "cover", bg = "#101010" }
+local function with(t) return vim.tbl_extend("force", base, t) end
+
+-- 讓 check 通過的假環境
+local function fake_env()
+  vim.env.KITTY_WINDOW_ID = "1"
+  vim.env.TMUX, vim.env.SSH_TTY, vim.env.SSH_CONNECTION = nil, nil, nil
+end
+
+-- 攔截 kitty.send 與 vim.notify
+local sent, notes = {}, {}
+kitty.send = function(seq) sent[#sent + 1] = seq end
+vim.notify = function(msg) notes[#notes + 1] = msg end
+local function reset() sent, notes = {}, {} end
+local function count(pat)
+  local n = 0
+  for _, s in ipairs(sent) do
+    if s:find(pat, 1, true) then n = n + 1 end
+  end
+  return n
+end
+
+T.test("kitty: transmit sequence", function()
+  T.eq(
+    kitty.transmit(77, "/a/b.png", 120, 40),
+    "\27[s\27[1;1H\27_Ga=T,t=f,f=100,i=77,p=1,c=120,r=40,z=-1073741825,C=1,q=2;" .. vim.base64.encode("/a/b.png") .. "\27\\\27[u"
+  )
+end)
+
+T.test("kitty: delete sequence", function()
+  T.eq(kitty.delete(77), "\27_Ga=d,d=I,i=77,q=2\27\\")
+end)
+
+T.test("kitty: image id differs per instance and stays in range", function()
+  T.ok(kitty.image_id(1000) ~= kitty.image_id(1001), "ids collide")
+  T.ok(kitty.image_id(99999999) >= 1 and kitty.image_id(99999999) <= 0xFFFFFF, "out of range")
+end)
+
+T.test("image: cache key changes with every input", function()
+  local k = image.cache_key(base)
+  T.eq(image.cache_key(vim.deepcopy(base)), k, "stable")
+  for field, v in pairs({ w = 101, h = 61, opacity = 0.4, blur = 2, fit = "contain", bg = "#202020" }) do
+    T.ok(image.cache_key(with({ [field] = v })) ~= k, field)
+  end
+  local copy = tmp .. "/copy.png"
+  vim.uv.fs_copyfile(src, copy)
+  T.ok(image.cache_key(with({ src = copy })) ~= k, "src")
+  vim.uv.fs_utime(src, 1000, 1000)
+  T.ok(image.cache_key(base) ~= k, "mtime")
+end)
+
+T.test("image: magick args for cover, contain, blur, opacity, bg", function()
+  local a = image.magick_args(base, "/o.png")
+  T.eq(a[1], "magick")
+  T.eq(a[2], src .. "[0]")
+  T.eq({ a[3], a[4] }, { "-resize", "100x60^" })
+  T.ok(vim.tbl_contains(a, "100x60"), "extent")
+  T.ok(not vim.tbl_contains(a, "-blur"), "no blur by default")
+  T.eq(a[#a], "PNG24:/o.png")
+  T.ok(vim.deep_equal(vim.list_slice(a, #a - 4, #a - 1), { "#101010", "-flatten", "-alpha", "off" }), "bg flatten")
+  T.ok(vim.tbl_contains(a, "0.3"), "opacity")
+  local c = image.magick_args(with({ fit = "contain", blur = 5 }), "/o.png")
+  T.eq({ c[3], c[4] }, { "-resize", "100x60" })
+  local i = vim.fn.index(c, "-blur")
+  T.eq(c[i + 2], "0x5")
+end)
+
+T.test("image: grid_px is positive", function()
+  local w, h = image.grid_px()
+  T.ok(w > 0 and h > 0, "size")
+end)
+
+T.test("image: generate runs magick async, outputs opaque PNG, then hits cache", function()
+  local out, err
+  image.generate(base, function(p, e) out, err = p, e end)
+  T.ok(out == nil, "must not block")
+  T.wait(function() return out or err end)
+  T.ok(out, err)
+  local info = vim.system({ "magick", "identify", "-format", "%w %h %A", out }):wait().stdout
+  T.ok(info == "100 60 False" or info == "100 60 Undefined", "opaque 100x60, got " .. info)
+  local again
+  image.generate(base, function(p) again = p end)
+  T.eq(again, out, "sync cache hit")
+end)
+
+T.test("image: generate reports magick failure", function()
+  local out, err
+  local bad = tmp .. "/bad.png"
+  vim.fn.writefile({ "not an image" }, bad)
+  image.generate(with({ src = bad }), function(p, e) out, err = p, e end)
+  T.wait(function() return out or err end)
+  T.ok(out == nil and err:find("magick failed"), "error")
+end)
+
+T.test("highlight: clear removes bg only, restore brings it back", function()
+  vim.cmd.colorscheme("habamax")
+  local before = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
+  T.ok(before.bg, "habamax has Normal bg")
+  vim.api.nvim_set_hl(0, "NormalFloat", { bg = 0x222222 })
+  highlight.clear({ "Normal", "EndOfBuffer" })
+  local after = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
+  T.eq(after.bg, nil, "bg cleared")
+  T.eq(after.fg, before.fg, "fg kept")
+  T.eq(vim.api.nvim_get_hl(0, { name = "NormalFloat", link = false }).bg, 0x222222, "float kept")
+  highlight.restore()
+  T.eq(vim.api.nvim_get_hl(0, { name = "Normal", link = false }).bg, before.bg, "restored")
+  T.eq(highlight.normal_bg(), ("#%06x"):format(before.bg))
+end)
+
+T.test("highlight: normal_bg falls back by background when Normal has no bg", function()
+  for bg, want in pairs({ light = "#ffffff", dark = "#000000" }) do
+    vim.o.background = bg
+    vim.api.nvim_set_hl(0, "Normal", { fg = 0x808080 })
+    T.eq(highlight.normal_bg(), want, bg)
+  end
+end)
+
+T.test("seaglass: unsupported environments are a no-op that warns once", function()
+  local cases = {
+    { function() vim.env.SSH_TTY = "/dev/pts/1" end, "SSH" },
+    { function() vim.env.TMUX = "/tmp/tmux,1,0" end, "tmux" },
+    { function() vim.env.KITTY_WINDOW_ID, vim.env.GHOSTTY_RESOURCES_DIR = nil, nil
+      vim.env.TERM, vim.env.TERM_PROGRAM = "xterm-256color", "Apple_Terminal" end, "terminal" },
+    { function() vim.env.PATH = tmp .. "/nowhere" end, "magick" },
+    { function() sg.setup({ image = tmp .. "/missing.png", enabled = false }) end, "not found" },
+  }
+  local path = vim.env.PATH
+  local term, prog = vim.env.TERM, vim.env.TERM_PROGRAM
+  for _, c in ipairs(cases) do
+    fake_env()
+    vim.env.PATH, vim.env.TERM, vim.env.TERM_PROGRAM = path, term, prog
+    sg.setup({ image = src, enabled = false })
+    c[1]()
+    reset()
+    vim.cmd.colorscheme("habamax")
+    local bg = vim.api.nvim_get_hl(0, { name = "Normal", link = false }).bg
+    sg.enable()
+    sg.enable()
+    T.eq(#sent, 0, c[2] .. ": nothing sent")
+    T.eq(#notes, 1, c[2] .. ": warned once")
+    T.ok(notes[1]:find(c[2], 1, true), c[2] .. ": message " .. notes[1])
+    T.eq(sg.is_enabled(), false)
+    T.eq(vim.api.nvim_get_hl(0, { name = "Normal", link = false }).bg, bg, c[2] .. ": theme untouched")
+  end
+  vim.env.PATH, vim.env.TERM, vim.env.TERM_PROGRAM = path, term, prog
+end)
+
+T.test("seaglass: enable sends image, clears groups; toggle off deletes and restores theme", function()
+  fake_env()
+  vim.cmd.colorscheme("habamax")
+  local theme_bg = vim.api.nvim_get_hl(0, { name = "Normal", link = false }).bg
+  sg.setup({ image = src, enabled = false, opacity = 0.5 })
+  reset()
+  sg.toggle()
+  T.ok(sg.is_enabled())
+  T.wait(function() return count("a=T") == 1 end)
+  T.eq(vim.api.nvim_get_hl(0, { name = "Normal", link = false }).bg, nil, "Normal cleared")
+  T.ok(vim.api.nvim_get_hl(0, { name = "NormalFloat", link = false }).bg ~= nil, "NormalFloat kept")
+  T.ok(sent[1]:find("i=" .. kitty.image_id(), 1, true), "image id")
+  sg.toggle()
+  T.eq(sg.is_enabled(), false)
+  T.eq(count("a=d"), 1)
+  T.eq(vim.api.nvim_get_hl(0, { name = "Normal", link = false }).bg, theme_bg, "theme restored")
+  sg.toggle()
+  T.wait(function() return count("a=T") == 2 end)
+  sg.disable()
+end)
+
+T.test("seaglass: clear-screen events resend, scroll and split do not", function()
+  fake_env()
+  vim.cmd.colorscheme("habamax")
+  sg.setup({ image = src, enabled = false })
+  reset()
+  sg.enable()
+  T.wait(function() return count("a=T") == 1 end)
+  vim.cmd("vsplit | split | normal! \5\4")
+  vim.wait(150)
+  T.eq(count("a=T"), 1, "no resend on split or scroll")
+  vim.cmd("only")
+  for i, ev in ipairs({ "VimResized", "VimResume" }) do
+    vim.cmd("doautocmd " .. ev)
+    T.wait(function() return count("a=T") == 1 + i end)
+  end
+  vim.api.nvim_feedkeys(":mode\r", "x", false)
+  T.wait(function() return count("a=T") == 4 end)
+  vim.api.nvim_feedkeys(":redraw!\r", "x", false)
+  T.wait(function() return count("a=T") == 5 end)
+  vim.api.nvim_feedkeys(vim.keycode("<C-l>"), "x", false)
+  T.wait(function() return count("a=T") == 6 end)
+  sg.disable()
+end)
+
+T.test("seaglass: ColorScheme recomposes with the new bg and clears again", function()
+  fake_env()
+  vim.cmd.colorscheme("habamax")
+  sg.setup({ image = src, enabled = false })
+  sg.enable()
+  T.wait(function() return vim.api.nvim_get_hl(0, { name = "Normal", link = false }).bg == nil end)
+  reset()
+  vim.cmd.colorscheme("default")
+  T.eq(vim.api.nvim_get_hl(0, { name = "Normal", link = false }).bg, nil, "cleared immediately")
+  T.wait(function() return count("a=T") == 1 end)
+  sg.disable()
+  T.eq(vim.g.colors_name, "default")
+end)
+
+T.test("seaglass: setting a new image re-renders while enabled", function()
+  fake_env()
+  local other = tmp .. "/other.png"
+  vim.system({ "magick", "-size", "50x50", "xc:green", other }):wait()
+  sg.setup({ image = src, enabled = false })
+  sg.enable()
+  T.wait(function() return #sent >= 1 end)
+  local function path_of(seq) return vim.base64.decode(seq:match(";([^\27]+)\27\\")) end
+  local first = path_of(sent[1])
+  reset()
+  vim.cmd("Seaglass image " .. other)
+  T.wait(function() return count("a=T") == 1 end)
+  local second = path_of(sent[1])
+  T.ok(second ~= first and vim.uv.fs_stat(second), "new composite sent")
+  sg.disable()
+end)
+
+T.test("seaglass: :Seaglass completion and bad subcommand", function()
+  sg.setup({ image = src, enabled = false })
+  T.eq(vim.fn.getcompletion("Seaglass t", "cmdline"), { "toggle" })
+  reset()
+  vim.cmd("Seaglass bogus")
+  T.eq(#notes, 1)
+end)
+
+vim.fn.delete(tmp, "rf")
+T.finish()
