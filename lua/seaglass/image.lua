@@ -43,13 +43,18 @@ function M.cache_path(t)
   return M.cache_dir() .. "/" .. M.cache_key(t) .. ".png"
 end
 
--- 縮放置中到 w x h，模糊，再以 opacity 合成到 bg 上，輸出不透明 PNG
+-- 縮放置中到 w x h，模糊，再以 opacity 合成到 bg 上，輸出不透明 PNG；大模糊先縮小算再放大回原尺寸
 function M.magick_args(t, out)
+  local f = math.max(1, t.blur / 4)
   local size = t.w .. "x" .. t.h
-  local args = { "magick", t.src .. "[0]", "-resize", size .. (t.fit == "contain" and "" or "^") }
-  vim.list_extend(args, { "-background", "none", "-gravity", "center", "-extent", size })
+  local small = math.floor(t.w / f) .. "x" .. math.floor(t.h / f)
+  local args = { "magick", t.src .. "[0]", "-resize", small .. (t.fit == "contain" and "" or "^") }
+  vim.list_extend(args, { "-background", "none", "-gravity", "center", "-extent", small })
   if t.blur > 0 then
-    vim.list_extend(args, { "-blur", "0x" .. t.blur })
+    vim.list_extend(args, { "-blur", "0x" .. t.blur / f })
+    if f > 1 then
+      vim.list_extend(args, { "-resize", size .. "!" })
+    end
   end
   vim.list_extend(args, { "-alpha", "set", "-channel", "A", "-evaluate", "multiply", tostring(t.opacity), "+channel" })
   vim.list_extend(args, { "-background", t.bg, "-flatten", "-alpha", "off", "PNG24:" .. out })
