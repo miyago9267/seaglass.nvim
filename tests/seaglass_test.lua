@@ -3,6 +3,7 @@ local kitty = require("seaglass.kitty")
 local image = require("seaglass.image")
 local highlight = require("seaglass.highlight")
 local sg = require("seaglass")
+local tmux = require("seaglass.tmux")
 
 local tmp = vim.fn.tempname()
 vim.fn.mkdir(tmp, "p")
@@ -24,6 +25,27 @@ local sent, notes = {}, {}
 kitty.send = function(seq) sent[#sent + 1] = seq end
 vim.notify = function(msg) notes[#notes + 1] = msg end
 local function reset() sent, notes = {}, {} end
+
+-- 假 tmux：o 蓋過預設值；回傳 calls 與可改的 o
+local function fake_tmux(o)
+  local f = vim.tbl_extend("force", {
+    left = 0, top = 0, status = "on", pos = "bottom", pass = "on", cw = "", ch = "", term = "xterm-ghostty", active = "1", tty = "/dev/ttyfake",
+  }, o or {})
+  f.calls = {}
+  tmux.run = function(args)
+    f.calls[#f.calls + 1] = args
+    if f.fail then return nil end
+    return table.concat({ f.left, f.top, f.status, f.pos, f.pass, f.cw, f.ch, f.term, f.active, f.tty }, "|")
+  end
+  vim.env.TMUX, vim.env.TMUX_PANE = "/tmp/tmux-1/sg,1,0", "%3"
+  return f
+end
+local real_run = tmux.run
+local function leave_tmux()
+  tmux.run = real_run
+  vim.env.TMUX, vim.env.TMUX_PANE = nil, nil
+end
+leave_tmux() -- 測試不受外層 tmux 影響
 local function count(pat)
   local n = 0
   for _, s in ipairs(sent) do
@@ -130,7 +152,8 @@ end)
 T.test("seaglass: unsupported environments are a no-op that warns once", function()
   local cases = {
     { function() vim.env.SSH_TTY = "/dev/pts/1" end, "SSH" },
-    { function() vim.env.TMUX = "/tmp/tmux,1,0" end, "tmux" },
+    { function() fake_tmux({ pass = "off" }) end, "allow-passthrough" },
+    { function() fake_tmux({ fail = true }) end, "tmux" },
     { function() vim.env.KITTY_WINDOW_ID, vim.env.GHOSTTY_RESOURCES_DIR = nil, nil
       vim.env.TERM, vim.env.TERM_PROGRAM = "xterm-256color", "Apple_Terminal" end, "terminal" },
     { function() vim.env.PATH = tmp .. "/nowhere" end, "magick" },
@@ -155,6 +178,7 @@ T.test("seaglass: unsupported environments are a no-op that warns once", functio
     T.eq(vim.api.nvim_get_hl(0, { name = "Normal", link = false }).bg, bg, c[2] .. ": theme untouched")
   end
   vim.env.PATH, vim.env.TERM, vim.env.TERM_PROGRAM = path, term, prog
+  leave_tmux()
 end)
 
 T.test("seaglass: enable sends image, clears groups; toggle off deletes and restores theme", function()
@@ -239,6 +263,88 @@ T.test("seaglass: :Seaglass completion and bad subcommand", function()
   reset()
   vim.cmd("Seaglass bogus")
   T.eq(#notes, 1)
+end)
+
+T.test("tmux: wrap doubles every ESC; untouched outside tmux", function()
+  leave_tmux()
+  T.eq(kitty.wrap("\27_Gx\27\\"), "\27_Gx\27\\")
+  fake_tmux()
+  T.eq(kitty.wrap("\27_Gx\27\\"), "\27Ptmux;\27\27_Gx\27\27\\\27\\")
+  leave_tmux()
+end)
+
+T.test("tmux: origin adds pane offset and status lines above", function()
+  leave_tmux()
+  T.eq({ kitty.origin() }, { 1, 1 }, "outside tmux")
+  local f = fake_tmux({ left = 10, top = 5 })
+  T.eq({ kitty.origin() }, { 6, 11 }, "status at bottom")
+  f.pos = "top"
+  T.eq({ kitty.origin() }, { 7, 11 }, "status on top")
+  f.status = "2"
+  T.eq({ kitty.origin() }, { 8, 11 }, "two status lines on top")
+  f.status = "off"
+  T.eq({ kitty.origin() }, { 6, 11 }, "status off")
+  T.eq(f.calls[1][#f.calls[1] - 1], "%3", "queries own pane")
+  leave_tmux()
+end)
+
+T.test("tmux: transmit is wrapped and positioned", function()
+  fake_tmux({ left = 4, top = 2 })
+  local seq = kitty.transmit(7, "/a.png", 50, 20)
+  T.ok(vim.startswith(seq, "\27Ptmux;") and vim.endswith(seq, "\27\\"), "wrapped")
+  T.ok(seq:find("\27\27[3;5H", 1, true), "position")
+  T.ok(seq:find("\27\27_Ga=T", 1, true), "doubled ESC")
+  T.ok(vim.startswith(kitty.delete(7), "\27Ptmux;"), "delete wrapped")
+  leave_tmux()
+end)
+
+T.test("tmux: grid_px falls back to tmux client cell size when the pty has no pixels", function()
+  fake_tmux({ cw = "9", ch = "18" })
+  local w, h, source = image.grid_px()
+  if source ~= "ioctl" then
+    T.eq({ w, h, source }, { vim.o.columns * 9, vim.o.lines * 18, "tmux" })
+  end
+  leave_tmux()
+end)
+
+T.test("tmux: allow-passthrough all is accepted, terminal comes from client_termname", function()
+  fake_env()
+  fake_tmux({ pass = "all" })
+  vim.env.TERM, vim.env.TERM_PROGRAM, vim.env.KITTY_WINDOW_ID = "tmux-256color", "tmux", nil
+  sg.setup({ image = src, enabled = false })
+  T.eq(sg.check(), nil)
+  fake_tmux({ term = "xterm-256color" })
+  T.ok(sg.check():find("terminal", 1, true), "plain xterm is rejected")
+  leave_tmux()
+end)
+
+T.test("tmux: FocusLost on a hidden window deletes, FocusGained resends; same-window pane switch keeps image", function()
+  fake_env()
+  local f = fake_tmux()
+  vim.cmd.colorscheme("habamax")
+  sg.setup({ image = src, enabled = false })
+  reset()
+  sg.enable()
+  T.wait(function() return count("a=T") == 1 end)
+  vim.cmd("doautocmd FocusLost")
+  T.eq(count("a=d"), 0, "pane switch within the window keeps the image")
+  f.active = "0"
+  local direct = {}
+  kitty.send_tty = function(tty, seq) direct[#direct + 1] = { tty, seq } end
+  vim.cmd("doautocmd FocusLost")
+  T.eq(count("a=d"), 0, "not through passthrough")
+  T.eq(direct, { { "/dev/ttyfake", kitty.delete(kitty.image_id(), true) } }, "window switch deletes via client tty")
+  T.ok(not direct[1][2]:find("tmux", 1, true), "raw sequence")
+  vim.cmd("doautocmd FocusLost")
+  T.eq(#direct, 1, "no double delete")
+  f.active = "1"
+  vim.cmd("doautocmd FocusGained")
+  T.wait(function() return count("a=T") == 2 end)
+  vim.cmd("doautocmd FocusGained")
+  vim.wait(100)
+  T.eq(count("a=T"), 2, "gain without prior loss does nothing")
+  sg.disable()
+  leave_tmux()
 end)
 
 vim.fn.delete(tmp, "rf")

@@ -1,11 +1,13 @@
 -- 背景圖合成：grid 像素大小、快取 key、magick 指令組裝與非同步執行。
+local tmux = require("seaglass.tmux")
 local M = {}
 
 function M.cache_dir()
   return vim.fn.stdpath("cache") .. "/seaglass"
 end
 
--- grid 像素大小：先問 tty（server 的 fd 0/1/2 與 TUI 同一個 tty），拿不到就假設 cell 寬高比 1:2
+-- grid 像素大小：先問 tty（server 的 fd 0/1/2 與 TUI 同一個 tty）；tmux 的 pty 沒有像素值時用 tmux 的
+-- client cell 大小換算；都拿不到就假設 cell 寬高比 1:2
 function M.grid_px()
   local cols, rows = vim.o.columns, vim.o.lines
   local ok, ffi = pcall(require, "ffi")
@@ -21,6 +23,10 @@ function M.grid_px()
         return math.floor(ws.xpx / ws.col * cols), math.floor(ws.ypx / ws.row * rows), "ioctl"
       end
     end
+  end
+  local info = tmux.active() and tmux.info()
+  if info and info.cell_w and info.cell_h and info.cell_w > 0 and info.cell_h > 0 then
+    return cols * info.cell_w, rows * info.cell_h, "tmux"
   end
   return cols * 10, rows * 20, "fallback"
 end

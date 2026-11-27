@@ -2,6 +2,7 @@
 local kitty = require("seaglass.kitty")
 local image = require("seaglass.image")
 local highlight = require("seaglass.highlight")
+local tmux = require("seaglass.tmux")
 
 local M = {}
 
@@ -19,6 +20,7 @@ local state = {
   enabled = false,
   cleared = false,
   sent = false,
+  hidden = false,
   bg = nil,
   gen = 0,
   warned = {},
@@ -48,12 +50,19 @@ M.checks = {
     end
   end },
   { "tmux", function(env)
-    if env.TMUX then
-      return "tmux is not supported yet"
+    if tmux.active(env) then
+      local info = tmux.info()
+      if not info then
+        return "cannot query tmux"
+      end
+      if info.passthrough ~= "on" and info.passthrough ~= "all" then
+        return "tmux `allow-passthrough` is off: add `set -g allow-passthrough on` to your tmux.conf"
+      end
     end
   end },
   { "terminal", function(env)
-    local term = (env.TERM or ""):lower()
+    local info = tmux.active(env) and tmux.info()
+    local term = ((info and info.term) or env.TERM or ""):lower()
     local prog = (env.TERM_PROGRAM or ""):lower()
     local ok = env.KITTY_WINDOW_ID or env.GHOSTTY_RESOURCES_DIR
       or prog == "ghostty" or prog == "wezterm" or term:find("kitty") or term:find("ghostty")
@@ -107,6 +116,7 @@ local function render()
     end
     kitty.send(kitty.transmit(kitty.image_id(), path, cols, rows))
     state.sent = true
+    state.hidden = false
   end)
 end
 
@@ -127,6 +137,27 @@ local function on_colorscheme()
   render()
 end
 
+-- 切走 tmux window 時圖會殘留在終端上，所以收掉；同一個 window 內換 pane，圖還看得到，不收。
+-- 收到事件時 pane 通常已不可見，passthrough 會被丟掉，所以直接寫 client tty
+local function on_focus_lost()
+  local info = tmux.info()
+  if state.sent and not (info and info.window_active) then
+    if info and info.tty then
+      kitty.send_tty(info.tty, kitty.delete(kitty.image_id(), true))
+    else
+      kitty.send(kitty.delete(kitty.image_id()))
+    end
+    state.sent = false
+    state.hidden = true
+  end
+end
+
+local function on_focus_gained()
+  if state.hidden then
+    render()
+  end
+end
+
 local function attach()
   state.timer = vim.uv.new_timer()
   local aug = vim.api.nvim_create_augroup(group, { clear = true })
@@ -143,6 +174,10 @@ local function attach()
       end
     end,
   })
+  if tmux.active() then
+    vim.api.nvim_create_autocmd("FocusLost", { group = aug, callback = on_focus_lost })
+    vim.api.nvim_create_autocmd("FocusGained", { group = aug, callback = on_focus_gained })
+  end
   vim.api.nvim_create_autocmd("VimLeavePre", { group = aug, callback = function() M.disable() end })
   local ctrl_l = vim.keycode("<C-l>")
   vim.on_key(function(k)
@@ -187,6 +222,7 @@ function M.disable()
     kitty.send(kitty.delete(kitty.image_id()))
     state.sent = false
   end
+  state.hidden = false
   if state.cleared then
     state.cleared = false
     highlight.restore()

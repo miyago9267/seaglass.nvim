@@ -44,6 +44,7 @@ VSCode 的 background 擴充可以在設定裡指定背景圖、透明度和模�
 - **R8**：When 同一個終端裡有多個 nvim（例如 tmux 多個 pane），the plugin shall 讓每個 instance 用不同的 image id，彼此不覆蓋、不誤刪。
 - **R9**：If 終端不支援 kitty graphics、tmux 沒開 `allow-passthrough`、找不到 `magick`、圖檔不存在，或在 SSH 連線裡，then the plugin shall 只提示一次並維持主題原樣，不報錯。`:checkhealth seaglass` 列出各項檢查結果。
 - **R10**：The plugin shall 提供 `:Seaglass enable|disable|toggle`、`:Seaglass image <path>`（路徑補全，執行時換圖），以及對應的 Lua API。
+- **R12**：When 使用者執行 `:Seaglass opacity <0~1>` 或 `:Seaglass blur <sigma>`，the plugin shall 在執行中調整濃度或模糊、重新合成並重送；不帶數值時顯示目前的值。設定值超出範圍時提示並忽略。（2026-11-27 Miyago 追加，排在 Phase 3）
 - **R11**：When 產生背景圖，the plugin shall 非同步執行 `magick`，不阻塞 nvim 啟動與輸入。
 
 ## Non-goals
@@ -141,6 +142,7 @@ require("seaglass").setup({
 
 ### Phase 3：dotfile 整合與發布準備
 
+- R12：執行中調整 `opacity` 與 `blur` 的指令。
 - `~/dotfile/config/nvim/lua/plugins.lua` 加 `miyago9267/seaglass.nvim`（`dev = true`），圖用 `~/.warp/themes/Monika.png`。
 - `<F1>`、`<leader>ub`、`:ToggleTransparency` 改成切換 seaglass，移除舊的 `toggle_transparency`。
 - README、`doc/seaglass.txt`、LICENSE（MIT）。
