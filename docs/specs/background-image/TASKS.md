@@ -4,7 +4,7 @@ batch: 1
 created: 2026-11-27
 ---
 
-# Tasks: seaglass.nvim 背景圖（Phase 1）
+# Tasks: seaglass.nvim 背景圖（Phase 1 到 3）
 
 > Spec: `docs/specs/background-image/SPEC.md`
 > Batch: 1
@@ -27,8 +27,15 @@ created: 2026-11-27
 
 - [x] 所有步驟完成
 - [x] 測試通過（`make test`，16 項）
-- [ ] 文件更新（README、`doc/seaglass.txt` 屬 Phase 3）
+- [x] 文件更新（README、`doc/seaglass.txt`、LICENSE）
 
 ## 備註
 
-Phase 2（R7 tmux）與 Phase 3（dotfile 整合、文件、LICENSE）未開始。
+## Phase 3
+
+- [x] R12：`:Seaglass opacity|blur`
+- [x] tmux hook：`@seaglass`、`@seaglass_sync`、`sync()`
+- [x] 舊版 nvim 無動作
+- [x] README、`doc/seaglass.txt`、LICENSE
+- [x] dotfile：plugins.lua、keymaps.lua、tmux hook
+- [x] 驗收與本機提交（未推送）

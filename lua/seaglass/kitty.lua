@@ -14,8 +14,8 @@ function M.wrap(seq)
 end
 
 -- 圖左上角在終端上的 1-based (row, col)
-function M.origin()
-  local info = tmux.active() and tmux.info()
+function M.origin(info)
+  info = info or (tmux.active() and tmux.info())
   if info then
     return info.status_top + info.top + 1, info.left + 1
   end
@@ -28,8 +28,10 @@ function M.image_id(pid)
 end
 
 -- 傳檔案路徑（t=f），C=1 讓游標不動；先存再還原游標位置
-function M.transmit(id, path, cols, rows)
-  local row, col = M.origin()
+function M.transmit(id, path, cols, rows, row, col)
+  if not row then
+    row, col = M.origin()
+  end
   return M.wrap(
     ("\27[s\27[%d;%dH\27_Ga=T,t=f,f=100,i=%d,p=1,c=%d,r=%d,z=%d,C=1,q=2;%s\27\\\27[u"):format(
       row, col, id, cols, rows, M.z, vim.base64.encode(path)

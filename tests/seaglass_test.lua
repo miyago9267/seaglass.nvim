@@ -29,13 +29,14 @@ local function reset() sent, notes = {}, {} end
 -- 假 tmux：o 蓋過預設值；回傳 calls 與可改的 o
 local function fake_tmux(o)
   local f = vim.tbl_extend("force", {
-    left = 0, top = 0, status = "on", pos = "bottom", pass = "on", cw = "", ch = "", term = "xterm-ghostty", active = "1", tty = "/dev/ttyfake",
+    left = 0, top = 0, status = "on", pos = "bottom", pass = "on", cw = "", ch = "", term = "xterm-ghostty", active = "1", tty = "/dev/ttyfake", attached = "1", zoomed = "0", pane_active = "1",
   }, o or {})
   f.calls = {}
   tmux.run = function(args)
     f.calls[#f.calls + 1] = args
     if f.fail then return nil end
-    return table.concat({ f.left, f.top, f.status, f.pos, f.pass, f.cw, f.ch, f.term, f.active, f.tty }, "|")
+    if args[2] ~= "display-message" then return "" end
+    return table.concat({ f.left, f.top, f.status, f.pos, f.pass, f.cw, f.ch, f.term, f.active, f.tty, f.attached, f.zoomed, f.pane_active }, "|")
   end
   vim.env.TMUX, vim.env.TMUX_PANE = "/tmp/tmux-1/sg,1,0", "%3"
   return f
@@ -345,6 +346,137 @@ T.test("tmux: FocusLost on a hidden window deletes, FocusGained resends; same-wi
   T.eq(count("a=T"), 2, "gain without prior loss does nothing")
   sg.disable()
   leave_tmux()
+end)
+
+local function path_of(seq) return vim.base64.decode(seq:match(";([^\27]+)\27\\")) end
+
+T.test("seaglass: opacity and blur change at runtime, re-render, and report the current value", function()
+  fake_env()
+  sg.setup({ image = src, enabled = false, opacity = 0.2, blur = 0 })
+  reset()
+  sg.enable()
+  T.wait(function() return count("a=T") == 1 end)
+  local first = path_of(sent[1])
+  reset()
+  vim.cmd("Seaglass opacity 0.4")
+  T.wait(function() return count("a=T") == 1 end)
+  T.eq(sg.opacity(), 0.4)
+  local second = path_of(sent[1])
+  T.ok(second ~= first, "new composite for opacity")
+  reset()
+  vim.cmd("Seaglass blur 8")
+  T.wait(function() return count("a=T") == 1 end)
+  T.eq(sg.blur(), 8)
+  T.ok(path_of(sent[1]) ~= second, "new composite for blur")
+  reset()
+  vim.cmd("Seaglass opacity")
+  vim.cmd("Seaglass blur")
+  T.eq(notes, { "seaglass: opacity = 0.4", "seaglass: blur = 8" })
+  reset()
+  for _, bad in ipairs({ "opacity 1.5", "opacity -1", "opacity abc", "blur -2", "blur x" }) do
+    vim.cmd("Seaglass " .. bad)
+  end
+  vim.wait(100)
+  T.eq(#notes, 5, "each bad value warns")
+  T.eq(count("a=T"), 0, "bad values are ignored")
+  T.eq({ sg.opacity(), sg.blur() }, { 0.4, 8 })
+  sg.disable()
+  reset()
+  sg.opacity(0.9)
+  vim.wait(100)
+  T.eq({ sg.opacity(), count("a=T") }, { 0.9, 0 }, "disabled: value kept, nothing sent")
+end)
+
+T.test("tmux: enabled instance registers its server on the pane and a global sync command; disable clears", function()
+  fake_env()
+  local f = fake_tmux()
+  sg.setup({ image = src, enabled = false })
+  sg.enable()
+  local function find(pred)
+    for _, c in ipairs(f.calls) do if pred(c) then return c end end
+  end
+  local pane = find(function(c) return c[2] == "set-option" and c[3] == "-p" and c[#c - 1] == "@seaglass" end)
+  T.ok(pane, "pane option set")
+  T.eq(pane[#pane], vim.v.servername)
+  T.eq(pane[5], "%3", "own pane")
+  local glob = find(function(c) return c[2] == "set-option" and c[3] == "-g" and c[4] == "@seaglass_sync" end)
+  T.ok(glob, "global sync command registered")
+  T.ok(glob[5]:find("list-panes", 1, true) and glob[5]:find("@seaglass", 1, true), "iterates panes with @seaglass")
+  T.ok(glob[5]:find(vim.v.progpath, 1, true) and glob[5]:find("sync()", 1, true), "calls this nvim's sync")
+  T.ok(not glob[5]:find(T.root, 1, true), "no package path baked in")
+  f.calls = {}
+  sg.disable()
+  local clear = find(function(c) return c[2] == "set-option" and c[3] == "-pu" end)
+  T.ok(clear and clear[#clear] == "@seaglass", "pane option cleared")
+  leave_tmux()
+end)
+
+T.test("tmux: sync hides when the pane is not visible, resends when visible again or moved", function()
+  fake_env()
+  local f = fake_tmux({ left = 0, top = 0 })
+  local direct = {}
+  kitty.send_tty = function(tty, seq) direct[#direct + 1] = { tty, seq } end
+  vim.cmd.colorscheme("habamax")
+  sg.setup({ image = src, enabled = false })
+  reset()
+  sg.enable()
+  T.wait(function() return count("a=T") == 1 end)
+  sg.sync()
+  vim.wait(100)
+  T.eq({ count("a=T"), count("a=d"), #direct }, { 1, 0, 0 }, "visible and unmoved: nothing")
+  for _, hide in ipairs({ { active = "0" }, { attached = "0" }, { zoomed = "1", pane_active = "0" } }) do
+    f.active, f.attached, f.zoomed, f.pane_active = "1", "1", "0", "1"
+    sg.sync()
+    vim.wait(50)
+    T.eq(#direct, 0, "still visible")
+    for k, v in pairs(hide) do f[k] = v end
+    sg.sync()
+    T.eq(#direct, 1, vim.inspect(hide) .. ": deleted via client tty")
+    T.eq(direct[1][2], kitty.delete(kitty.image_id(), true))
+    sg.sync()
+    T.eq(#direct, 1, "no double delete")
+    f.active, f.attached, f.zoomed, f.pane_active = "1", "1", "0", "1"
+    reset()
+    sg.sync()
+    T.wait(function() return count("a=T") == 1 end)
+    direct = {}
+  end
+  reset()
+  f.left, f.top = 40, 3
+  sg.sync()
+  T.wait(function() return count("a=T") == 1 end)
+  T.eq(count("a=d"), 1, "moved: old placement deleted first")
+  T.ok(sent[#sent]:find("\27\27[4;41H", 1, true), "new position")
+  reset()
+  sg.sync()
+  vim.wait(100)
+  T.eq(#sent, 0, "unchanged after the move")
+  sg.disable()
+  reset()
+  sg.sync()
+  T.eq(#sent, 0, "disabled: no-op")
+  leave_tmux()
+  sg.sync()
+  T.eq(#sent, 0, "outside tmux: no-op")
+end)
+
+T.test("seaglass: nvim older than 0.12 gets one hint and nothing else", function()
+  fake_env()
+  local real_has = vim.fn.has
+  rawset(vim.fn, "has", function(f) if f == "nvim-0.12" then return 0 end return real_has(f) end)
+  reset()
+  local ok, err = pcall(function()
+    sg.setup({ image = src })
+    sg.setup({ image = src })
+    sg.enable()
+  end)
+  rawset(vim.fn, "has", nil)
+  T.ok(ok, tostring(err))
+  vim.wait(100)
+  T.eq(#sent, 0, "nothing sent")
+  T.eq(sg.is_enabled(), false)
+  T.eq(#notes, 1, "hinted once")
+  T.ok(notes[1]:find("0.12", 1, true))
 end)
 
 vim.fn.delete(tmp, "rf")

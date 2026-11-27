@@ -91,6 +91,7 @@ lua/seaglass/
   image.lua      grid 像素大小、快取 key、magick 指令組裝與非同步執行
   kitty.lua      傳送與刪除序列、tmux passthrough 與 pane 偏移、nvim_ui_send
   highlight.lua  讀主題底色、清底色、還原
+  tmux.lua       偵測、查 pane 資訊與可見性、登記 @seaglass／@seaglass_sync
   health.lua     :checkhealth seaglass
 doc/seaglass.txt
 tests/           headless 單元測試（序列字串、tmux 包裝、快取 key、magick 參數、highlight、toggle 狀態）
@@ -110,6 +111,14 @@ require("seaglass").setup({
   clear_groups = { "Normal", "NormalNC", "SignColumn", "EndOfBuffer", "FoldColumn" },
 })
 ```
+
+### tmux 同步機制（Phase 3）
+
+FocusLost 在「同 window 左 nvim、右 shell、游標在右」時，切 window 後左邊收不到。改由 tmux hook 通知：
+
+- 啟用的 nvim 把 `v:servername` 存到所屬 pane 的 `@seaglass`（disable 時清掉），並在 tmux 全域 option `@seaglass_sync` 登記同步指令：`tmux list-panes -a -F '#{@seaglass}'` 逐一用 `nvim --server <addr> --remote-expr` 呼叫 `require("seaglass").sync()`。指令只含 nvim 絕對路徑與模組名，不含套件路徑。
+- `sync()` 自己問 tmux：pane 可見（window 作用中、session 有 client、沒被同 window 的放大 pane 蓋住）才有圖；不可見就直接寫 client tty 刪圖，看得到而且被收過就重送，位置變了先刪再用新位置重送（swap-pane）。FocusLost／FocusGained 也走同一個函式。
+- tmux.conf 加 `session-window-changed`、`client-session-changed`、`window-layout-changed` 三個 hook，內容是 `if -F "#{@seaglass_sync}" "run-shell -b \"#{@seaglass_sync}\""`：沒裝套件時 option 為空，hook 不做事；沒事件時沒有常駐成本。實測 `swap-pane` 會觸發 `window-layout-changed`，`after-swap-pane` 不是合法 hook 名稱。
 
 ## ADR
 
@@ -140,7 +149,7 @@ require("seaglass").setup({
 - R7，以及 tmux 下的 R8（多個 pane 各一個 nvim）。
 - 驗收：在 tmux 裡截圖確認 pane 分割時圖貼齊 pane、切 tmux window 不殘留、回來會重送、啟動不漏圖。
 
-### Phase 3：dotfile 整合與發布準備
+### Phase 3：dotfile 整合與發布準備（完成 2026-11-27）
 
 - R12：執行中調整 `opacity` 與 `blur` 的指令。
 - `~/dotfile/config/nvim/lua/plugins.lua` 加 `miyago9267/seaglass.nvim`（`dev = true`），圖用 `~/.warp/themes/Monika.png`。

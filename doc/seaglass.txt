@@ -1,0 +1,90 @@
+*seaglass.txt*  VSCode-style background image for Neovim
+
+==============================================================================
+CONTENTS                                                    *seaglass*
+
+  1. Introduction ............ |seaglass-intro|
+  2. Setup ................... |seaglass-setup|
+  3. Commands ................ |seaglass-commands|
+  4. Lua API ................. |seaglass-api|
+  5. tmux .................... |seaglass-tmux|
+  6. Limitations ............. |seaglass-limits|
+
+==============================================================================
+1. INTRODUCTION                                             *seaglass-intro*
+
+seaglass draws one image under the whole editor with the kitty graphics
+protocol. The image is composed by `magick` (scale, blur, blend onto the
+`Normal` background) into an opaque PNG and cached in stdpath("cache")/seaglass.
+Cell backgrounds, CursorLine, Visual, floats and the statusline are drawn on
+top of it.
+
+Requires Neovim 0.12+, Ghostty or kitty, and ImageMagick 7 (`magick`). Local
+sessions only (not SSH). On older Neovim, setup() only prints a hint.
+Run `:checkhealth seaglass` to see which requirement is missing.
+
+==============================================================================
+2. SETUP                                                    *seaglass-setup*
+
+>lua
+  require("seaglass").setup({
+    image = "~/Pictures/bg.png", -- required
+    opacity = 0.2,               -- 0 to 1
+    blur = 0,                    -- gaussian sigma in px, 0 to 100
+    fit = "cover",               -- "cover" | "contain"
+    enabled = true,
+    clear_groups = { "Normal", "NormalNC", "SignColumn", "EndOfBuffer", "FoldColumn" },
+  })
+<
+
+The groups in `clear_groups` lose their background while seaglass is enabled;
+disabling reapplies the current colorscheme.
+
+==============================================================================
+3. COMMANDS                                                 *seaglass-commands*
+
+:Seaglass enable                Show the image.
+:Seaglass disable               Remove it and restore the theme.
+:Seaglass toggle                Switch between the two.
+:Seaglass image {path}          Use another image.
+:Seaglass opacity [{0-1}]       Set opacity; without a value show the current one.
+:Seaglass blur [{sigma}]        Set blur; without a value show the current one.
+
+Out-of-range values print a warning and are ignored.
+
+==============================================================================
+4. LUA API                                                  *seaglass-api*
+
+require("seaglass").enable() / disable() / toggle()
+require("seaglass").set_image({path})
+require("seaglass").opacity([{v}])    Returns the value when {v} is omitted.
+require("seaglass").blur([{v}])       Same.
+require("seaglass").is_enabled()
+require("seaglass").sync()            tmux only: hide, resend or move the image
+                                      depending on whether the pane is visible.
+
+==============================================================================
+5. TMUX                                                     *seaglass-tmux*
+
+>tmux
+  set -g allow-passthrough on
+  set -g focus-events on
+  set-hook -g session-window-changed 'if -F "#{@seaglass_sync}" "run-shell -b \"#{@seaglass_sync}\""'
+  set-hook -g client-session-changed 'if -F "#{@seaglass_sync}" "run-shell -b \"#{@seaglass_sync}\""'
+  set-hook -g window-layout-changed 'if -F "#{@seaglass_sync}" "run-shell -b \"#{@seaglass_sync}\""'
+<
+
+Each enabled nvim stores its server address in the pane option `@seaglass` and
+registers a sync command in the global option `@seaglass_sync` (no plugin path
+inside). The hooks run that command, which calls sync() in every pane carrying
+`@seaglass`. Without the plugin the option is empty and the hooks do nothing.
+FocusLost and FocusGained call the same function.
+
+==============================================================================
+6. LIMITATIONS                                              *seaglass-limits*
+
+- Each hook event starts one `nvim --server` client per seaglass pane.
+- The sync command holds the absolute nvim path; restart nvim after upgrading.
+- No per-split images, slideshow, URLs, GIFs, other graphics protocols, Neovide.
+
+vim:tw=78:ts=8:ft=help:norl:

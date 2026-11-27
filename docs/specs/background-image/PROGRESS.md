@@ -25,15 +25,23 @@ created: 2026-11-27
 
 ## Phase 2: tmux
 
-> Status: not-started
+> Status: completed（2026-11-27，commit 15c2115）
 
 - 目標：R7，以及 tmux 下的 R8。
+- 已知限制：非作用中 pane 切 window 收不到 FocusLost，由 Phase 3 的 tmux hook 解決。
 
 ## Phase 3: dotfile 整合與發布準備
 
-> Status: not-started
+> Status: completed（2026-11-27）
 
-- 目標：dotfile 整合、README、`doc/seaglass.txt`、LICENSE。
+- 目標：R12、tmux hook、dotfile 整合、README、`doc/seaglass.txt`、LICENSE。
+- `make test` 26 項全過（新增 R12、pane option 登記與清除、sync 可見性與位置、舊版 nvim 無動作）。
+- 驗收（真實 nvim 設定、獨立 Ghostty 視窗，`tmux -L sgtest`）：啟動有背景、edge、nvim-tree 底色一致且無 `~`；`<F1>` 關閉回 edge、再按回來；`:Seaglass opacity 0.4`、`blur 8` 有明顯變化、`opacity` 顯示目前值；tmux 左 nvim 右 shell 游標在右，切 window 不殘留、切回來圖回來；`swap-pane` 後圖跟到新位置。
+- 決策：
+  - sync 機制見 SPEC Architecture「tmux 同步機制」。hook 掛在 `session-window-changed`、`client-session-changed`、`window-layout-changed`；`after-swap-pane` 不存在。
+  - 版本檢查放在 `setup` 與 `enable`，舊版 nvim 只提示一次。
+  - blur 上限 100，opacity 0 到 1。
+- 已知限制：每次事件對每個 seaglass pane 啟動一個 `nvim --server` client；同步指令含 nvim 絕對路徑，升級 nvim 後要重開；dotfile 的 tmux 設定要自己 reload。
 
 ---
 
